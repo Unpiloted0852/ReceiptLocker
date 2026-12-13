@@ -1,0 +1,34 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.kotlin
+
+# Personal scans and receipts must never be committed (they're private).
+*.pdf
+*.jpg
+*.jpeg
+*.heic
+*.mp4
+*.mov
+*.tar
+/test-data/
+/scans/
+*-backup-*/
+
+# IDE settings can hold device IDs and local paths
+/.idea/
+*.zip
+*.jks
+*.keystore

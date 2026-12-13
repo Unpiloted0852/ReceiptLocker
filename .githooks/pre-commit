@@ -1,0 +1,8 @@
+#!/bin/sh
+# Refuses commits that contain scans, receipts, photos or videos.
+bad=$(git diff --cached --name-only --diff-filter=AM | grep -iE '\.(pdf|jpe?g|heic|png|mp4|mov|tar|zip|jks|keystore)$' | grep -v '^app/src/main/res/' | grep -v '^app/src/main/ic_launcher-playstore.png$')
+if [ -n "$bad" ]; then
+  echo "pre-commit: refusing to commit possible personal scans:" >&2
+  echo "$bad" >&2
+  exit 1
+fi
