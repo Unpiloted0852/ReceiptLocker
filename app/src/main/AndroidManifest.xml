@@ -4,8 +4,10 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Nothing in this app may reach the network, whatever a library asks for. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- Internet is used only by Updater.kt, to check GitHub for a new release and download it.
+         Nothing else in the app may reach the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
 
@@ -18,6 +20,7 @@
         android:largeHeap="true"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@style/Theme.ReceiptLocker"
         tools:targetApi="31">
 
@@ -48,6 +51,13 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <receiver android:name=".Updater$InstallReceiver" android:exported="false" />
+
+        <!-- The scanner library includes a usage-statistics uploader. It is not needed for
+             scanning, so it is removed: the app never sends usage data anywhere. -->
+        <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
+        <service android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService" tools:node="remove" />
+        <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:node="remove" />
     </application>
 
 </manifest>

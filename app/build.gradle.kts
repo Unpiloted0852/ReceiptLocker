@@ -23,6 +23,8 @@ android {
         versionCode = name.split('.').map { it.toInt() }.let { (a, b, c) -> a * 10000 + b * 100 + c }
         versionName = name
         buildConfigField("String", "REPO_URL", "\"https://github.com/Unpiloted0852/ReceiptLocker\"")
+        buildConfigField("String", "UPDATE_REPO", "\"Unpiloted0852/ReceiptLocker\"")
+        buildConfigField("boolean", "UPDATES_ENABLED", "true")
         buildConfigField("String", "DONATE_URL", "\"https://ko-fi.com/unpiloted0852\"")
         resValue("string", "app_name", "Receipt Locker")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -48,6 +50,7 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             resValue("string", "app_name", "Receipt Locker debug")
+            buildConfigField("boolean", "UPDATES_ENABLED", "false")
         }
         release {
             if (providers.gradleProperty("RECEIPTLOCKER_STORE_FILE").isPresent) {
@@ -96,6 +99,8 @@ dependencies {
 
     // Text recognition (Tesseract), entirely on the phone. Language data in assets/tessdata.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    // The document scanner (page outline, auto-capture, cropping) runs on the phone.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")

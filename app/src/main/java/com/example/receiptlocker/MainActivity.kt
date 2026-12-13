@@ -1,5 +1,11 @@
 package com.example.receiptlocker
 
+import android.util.Log
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -40,9 +46,35 @@ class MainActivity : ComponentActivity() {
 
     private val model: AppModel by viewModels()
 
+    private var scanAppend = false
+    private val scanResult = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode != RESULT_OK) return@registerForActivityResult
+        val pages = GmsDocumentScanningResult.fromActivityResultIntent(r.data)?.pages.orEmpty()
+        model.addScanned(pages.map { it.imageUri }, scanAppend)
+    }
+
+    private fun openScanner(append: Boolean) {
+        val options = GmsDocumentScannerOptions.Builder()
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .setGalleryImportAllowed(true)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .build()
+        GmsDocumentScanning.getClient(options).getStartScanIntent(this)
+            .addOnSuccessListener { sender ->
+                scanAppend = append
+                scanResult.launch(IntentSenderRequest.Builder(sender).build())
+            }
+            .addOnFailureListener { e ->
+                Log.w("Scanner", "document scanner unavailable, using the camera", e)
+                model.openCamera(append)
+            }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
+        Updater.checkInBackground(this)
+        model.openScanner = ::openScanner
         if (savedInstanceState == null) handleShare(intent)
         setContent {
             AppTheme {
@@ -69,6 +101,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (model.openScanner != null) model.openScanner = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -107,9 +107,29 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun shareFile(doc: Doc): File = library.shareCopy(doc)
 
     /** Opens the camera. [append] adds the new pages to those already in Review. */
+    /** Opens the document scanner; set by MainActivity. Null when it can't be used. */
+    var openScanner: ((append: Boolean) -> Unit)? = null
+
     fun startScan(append: Boolean) {
-        if (!append) session.clear()
+        openScanner?.invoke(append) ?: openCamera(append)
+    }
+
+    /** The app's own camera: used when the document scanner isn't available on this phone. */
+    fun openCamera(append: Boolean) {
+        if (!append) { session.clear(); session.defaultFilter = com.example.receiptlocker.scan.PageFilter.AUTO }
         if (screen == Screen.Review) replaceTop(Screen.Camera) else go(Screen.Camera)
+    }
+
+    /** Pages from the document scanner: already found, cropped and straightened. */
+    fun addScanned(images: List<Uri>, append: Boolean) {
+        if (images.isEmpty()) return
+        viewModelScope.launch {
+            // The scanner has already cleaned the pages up with the look picked in it: keep that.
+            if (!append) { session.clear(); session.defaultFilter = com.example.receiptlocker.scan.PageFilter.ORIGINAL }
+            session.addImages(images, detect = false)
+            if (session.pages.value.isEmpty()) toast("Couldn't read the scanned pages")
+            else if (screen != Screen.Review) go(Screen.Review)
+        }
     }
 
     /** Photos taken in the camera that are still being turned into pages. */
@@ -133,7 +153,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun addPages(images: List<Uri>) {
         if (images.isEmpty()) return
         viewModelScope.launch {
-            session.clear()
+            session.clear(); session.defaultFilter = com.example.receiptlocker.scan.PageFilter.AUTO
             session.addImages(images, detect = true)
             if (session.pages.value.isEmpty()) toast("Couldn't read those pictures")
             else if (screen != Screen.Review) go(Screen.Review)

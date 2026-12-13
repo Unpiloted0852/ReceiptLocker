@@ -5,6 +5,7 @@ import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -380,12 +381,13 @@ private fun SheetOption(icon: ImageVector, title: String, body: String, onClick:
     )
 }
 
-/** Backup, restore, updates and donations. None of these use the network from inside the app. */
+/** Backup, restore, updates and donations. Only the update check uses the network. */
 @Composable
 private fun AppMenu(model: AppModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
+    var autoCheck by remember { mutableStateOf(com.example.receiptlocker.Updater.autoCheckEnabled(context)) }
     fun browse(url: String) = runCatching {
         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
     }.onFailure { model.toast("No browser to open $url") }
@@ -433,7 +435,15 @@ private fun AppMenu(model: AppModel) {
                     }
                 },
                 leadingIcon = { Icon(Icons.Outlined.SystemUpdate, null) },
-                onClick = { open = false; browse("${BuildConfig.REPO_URL}/releases/latest") },
+                onClick = { open = false; (context as? android.app.Activity)?.let { com.example.receiptlocker.Updater.checkNow(it) } },
+            )
+            DropdownMenuItem(
+                text = { Text("Check automatically") },
+                leadingIcon = { Checkbox(autoCheck, onCheckedChange = null) },
+                onClick = {
+                    autoCheck = !autoCheck
+                    com.example.receiptlocker.Updater.setAutoCheck(context, autoCheck)
+                },
             )
             DropdownMenuItem(
                 text = { Text("Donate") },

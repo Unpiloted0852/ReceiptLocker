@@ -15,10 +15,16 @@ echo "VERSION_NAME=$VERSION" > version.properties
 ./gradlew -q clean testReleaseUnitTest assembleRelease
 APK="app/build/outputs/apk/release/app-release.apk"
 
-# The app must never be able to reach the network.
+# Privacy checks: only the permissions the app needs (internet is for the update check), and no
+# usage-statistics uploader from the scanner library.
 AAPT2=$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/aapt2 | sort -V | tail -1)
-if "$AAPT2" dump permissions "$APK" | grep -qE "INTERNET|NETWORK_STATE"; then
-  echo "refusing to release: the APK asks for network access"; git checkout version.properties; exit 1
+EXTRA=$("$AAPT2" dump permissions "$APK" | grep -oE "uses-permission: name='[^']+'" | grep -oE "'[^']+'" | tr -d "'" \
+  | grep -vxE "android.permission.(CAMERA|INTERNET|REQUEST_INSTALL_PACKAGES)|.*\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" || true)
+if [[ -n "$EXTRA" ]]; then
+  echo "refusing to release: unexpected permissions:"; echo "$EXTRA"; git checkout version.properties; exit 1
+fi
+if "$AAPT2" dump xmltree --file AndroidManifest.xml "$APK" | grep -q "datatransport"; then
+  echo "refusing to release: the usage-statistics uploader is back in the APK"; git checkout version.properties; exit 1
 fi
 
 OUT="app/build/ReceiptLocker-v$VERSION.apk"
