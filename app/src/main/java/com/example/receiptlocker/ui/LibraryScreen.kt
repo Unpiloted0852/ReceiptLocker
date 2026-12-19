@@ -428,6 +428,12 @@ private fun AppMenu(model: AppModel) {
             )
             HorizontalDivider()
             DropdownMenuItem(
+                text = { Text("Live scanner") },
+                leadingIcon = { Checkbox(model.useLiveScanner, onCheckedChange = null) },
+                onClick = { model.setLiveScanner(!model.useLiveScanner) },
+            )
+            HorizontalDivider()
+            DropdownMenuItem(
                 text = {
                     Column {
                         Text("Check for updates")

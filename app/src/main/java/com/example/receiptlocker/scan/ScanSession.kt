@@ -82,14 +82,15 @@ class ScanSession(private val context: Context, private val library: Library) {
 
     /**
      * Adds pictures (camera photos or picked pictures), finding the page in each when [detect].
-     * [filter] overrides the default look for these pages.
+     * [filter] overrides the default look for these pages. [hint] is the page outline the live
+     * scanner showed (as fractions of the picture), which wins when detection disagrees with it.
      */
-    suspend fun addImages(uris: List<Uri>, detect: Boolean, filter: PageFilter? = null) = withContext(worker) {
+    suspend fun addImages(uris: List<Uri>, detect: Boolean, filter: PageFilter? = null, hint: FloatArray? = null) = withContext(worker) {
         for (uri in uris) {
             try {
                 val bmp = decodeUpright(uri, 3000) ?: continue
                 val rgba = PageImage.fromBitmap(bmp); bmp.recycle()
-                val quad = if (detect) detectQuad(rgba) else null
+                val quad = if (detect) detectQuad(rgba, hint) else null
                 val page = makePage(rgba, quad ?: Quad.full(rgba.cols() - 1.0, rgba.rows() - 1.0), filter ?: defaultFilter)
                 rgba.release()
                 _pages.update { it + page }
@@ -207,18 +208,44 @@ class ScanSession(private val context: Context, private val library: Library) {
         PageImage.writeJpeg(r, p.preview, 85); r.release()
     }
 
-    private fun detectQuad(rgba: Mat): Quad? {
+    private fun detectQuad(rgba: Mat, hint: FloatArray? = null): Quad? {
         val s = 480.0 / maxOf(rgba.cols(), rgba.rows())
         val small = Mat(); Imgproc.resize(rgba, small, Size(), s, s, Imgproc.INTER_AREA)
         val gray = Mat(); Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGBA2GRAY); small.release()
-        val r = PageDetector.detect(gray); gray.release()
-        val rough = r?.quad ?: return null
+        val r = PageDetector.detect(gray)
+        val hinted = hint?.let { h -> Quad.fromFloats(FloatArray(8) { i -> h[i] * if (i % 2 == 0) gray.cols() else gray.rows() }) }
+        val diag = kotlin.math.hypot(gray.cols().toDouble(), gray.rows().toDouble())
+        gray.release()
+        // What the live scanner outlined is what the user framed: keep it unless detection agrees.
+        val rough = when {
+            hinted == null -> r?.quad
+            r != null && r.quad.moveFrom(hinted, diag) < 0.04 -> r.quad
+            else -> hinted
+        } ?: return null
         // Snap onto the real edges on a ~2000 px copy.
         val k = 2000.0 / maxOf(rgba.cols(), rgba.rows())
         val big = Mat(); Imgproc.resize(rgba, big, Size(), k, k, Imgproc.INTER_AREA)
         val bg = Mat(); Imgproc.cvtColor(big, bg, Imgproc.COLOR_RGBA2GRAY); big.release()
         val exact = PageDetector.refine(bg, rough.scaled(k / s)); bg.release()
         return exact.scaled(1 / k)
+    }
+
+    /**
+     * Scores a camera shot for the live scanner: how sharp the page is (at a size where blur
+     * shows), and its fingerprint (to check two shots show the same page).
+     */
+    fun scoreShot(file: java.io.File, hint: FloatArray): Pair<Double, FloatArray>? {
+        val bmp = decodeUpright(Uri.fromFile(file), 1600) ?: return null
+        val rgba = PageImage.fromBitmap(bmp); bmp.recycle()
+        val gray = Mat(); Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY); rgba.release()
+        fun quadFor(m: Mat) = Quad.fromFloats(FloatArray(8) { i -> hint[i] * if (i % 2 == 0) m.cols() else m.rows() })
+        val sharp = LiveTracker.sharpness(gray, quadFor(gray), 750, 1000)
+        val k = 480.0 / maxOf(gray.cols(), gray.rows())
+        val small = Mat(); Imgproc.resize(gray, small, Size(), k, k, Imgproc.INTER_AREA); gray.release()
+        val q = quadFor(small)
+        val sig = LiveTracker.signature(small, runCatching { PageDetector.refine(small, q) }.getOrDefault(q))
+        small.release()
+        return sharp to sig
     }
 
     private fun decodeUpright(uri: Uri, maxLong: Int): Bitmap? {

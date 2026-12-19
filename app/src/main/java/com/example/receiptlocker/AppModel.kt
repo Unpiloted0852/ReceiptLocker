@@ -110,11 +110,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Opens the document scanner; set by MainActivity. Null when it can't be used. */
     var openScanner: ((append: Boolean) -> Unit)? = null
 
-    fun startScan(append: Boolean) {
-        openScanner?.invoke(append) ?: openCamera(append)
+    private val scannerPrefs = app.getSharedPreferences("scanner", android.content.Context.MODE_PRIVATE)
+
+    /** Scan with the app's own live scanner (true) or the system document scanner (false). */
+    var useLiveScanner by androidx.compose.runtime.mutableStateOf(scannerPrefs.getBoolean("live", true))
+        private set
+
+    fun setLiveScanner(on: Boolean) {
+        useLiveScanner = on
+        scannerPrefs.edit().putBoolean("live", on).apply()
     }
 
-    /** The app's own camera: used when the document scanner isn't available on this phone. */
+    fun startScan(append: Boolean) {
+        if (useLiveScanner) openCamera(append) else openScanner?.invoke(append) ?: openCamera(append)
+    }
+
+    /** The app's own live scanner (also used when the system scanner isn't available). */
     fun openCamera(append: Boolean) {
         if (!append) { session.clear(); session.defaultFilter = com.example.receiptlocker.scan.PageFilter.AUTO }
         if (screen == Screen.Review) replaceTop(Screen.Camera) else go(Screen.Camera)
@@ -136,10 +147,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private val _capturesInProgress = kotlinx.coroutines.flow.MutableStateFlow(0)
     val capturesInProgress: kotlinx.coroutines.flow.StateFlow<Int> = _capturesInProgress
 
-    fun addCapture(file: File) {
+    fun addCapture(file: File, hint: FloatArray? = null) {
         _capturesInProgress.value++
         viewModelScope.launch {
-            try { session.addImages(listOf(Uri.fromFile(file)), detect = true) }
+            try { session.addImages(listOf(Uri.fromFile(file)), detect = true, hint = hint) }
             finally { file.delete(); _capturesInProgress.value-- }
         }
     }
