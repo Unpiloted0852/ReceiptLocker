@@ -244,20 +244,23 @@ private fun LiveScanner(model: AppModel) {
             val analysis = ImageAnalysis.Builder()
                 .setResolutionSelector(shape(android.util.Size(640, 480)))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
             analysis.setAnalyzer(executor) { img ->
                 try {
-                    val gray = img.toSmallGray()
+                    // Full analysis resolution (640 px): page details must be legible to spot repeats.
+                    val rgb = img.toSmallRgb(640)
+                    val gray = Mat(); Imgproc.cvtColor(rgb, gray, Imgproc.COLOR_RGB2GRAY)
                     val now = SystemClock.uptimeMillis()
                     if (undo.getAndSet(false)) tracker.undoLast()
-                    if (markManual.getAndSet(false)) tracker.markTaken(tracker.signatureNow(gray), now)
+                    if (markManual.getAndSet(false)) tracker.markTaken(tracker.pageNow(gray, rgb), now)
                     tracker.autoCapture = autoFlag.get() && !busyFlag.get()
-                    val u = tracker.onFrame(gray, now)
+                    val u = tracker.onFrame(gray, now, rgb)
                     val norm = u.quad?.let { q ->
                         FloatArray(8) { i -> (if (i % 2 == 0) q.pts[i / 2].x / gray.cols() else q.pts[i / 2].y / gray.rows()).toFloat() }
                     }
                     val aspect = gray.cols().toFloat() / gray.rows()
-                    gray.release()
+                    gray.release(); rgb.release()
                     main.post {
                         live = LiveView(u.state, norm, u.progress, aspect)
                         if (u.state == LiveTracker.State.CAPTURE) shoot(norm, manual = false)
@@ -479,20 +482,22 @@ private fun Shutter(progress: Float, enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** The luminance plane, shrunk to ≈480 px on the long side and turned upright. */
-private fun ImageProxy.toSmallGray(maxLong: Int = 480): Mat {
+/** The frame in colour (RGB), shrunk to ≈480 px on the long side and turned upright. */
+private fun ImageProxy.toSmallRgb(maxLong: Int = 480): Mat {
     val plane = planes[0]
     val buf = plane.buffer
     val rs = plane.rowStride
-    val full = Mat(height, width, CvType.CV_8UC1)
-    if (rs == width) {
-        val all = ByteArray(width * height); buf.rewind(); buf.get(all, 0, all.size); full.put(0, 0, all)
+    val full = Mat(height, width, CvType.CV_8UC4)
+    val rowBytes = width * 4
+    if (rs == rowBytes) {
+        val all = ByteArray(rowBytes * height); buf.rewind(); buf.get(all, 0, all.size); full.put(0, 0, all)
     } else {
-        val row = ByteArray(width)
-        for (y in 0 until height) { buf.position(y * rs); buf.get(row, 0, width); full.put(y, 0, row) }
+        val row = ByteArray(rowBytes)
+        for (y in 0 until height) { buf.position(y * rs); buf.get(row, 0, rowBytes); full.put(y, 0, row) }
     }
     val k = maxLong.toDouble() / maxOf(width, height)
     val small = Mat(); Imgproc.resize(full, small, Size(), k, k, Imgproc.INTER_AREA); full.release()
+    Imgproc.cvtColor(small, small, Imgproc.COLOR_RGBA2RGB)
     when (imageInfo.rotationDegrees) {
         90 -> Core.rotate(small, small, Core.ROTATE_90_CLOCKWISE)
         180 -> Core.rotate(small, small, Core.ROTATE_180)

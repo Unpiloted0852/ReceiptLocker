@@ -17,7 +17,8 @@ import kotlin.math.sqrt
  * wait until a page fills enough of the frame and the phone is steady, take it at the
  * sharpest moment, then wait for the next page. A page that was already taken is skipped.
  *
- * Runs entirely on small grayscale frames (≈480 px long side), so it keeps up with the preview.
+ * Runs on small frames (≈480 px long side), so it keeps up with the preview. The page is found by
+ * [PageFinder] (a small on-device neural network, checked against the picture's edges).
  * No camera code here: frames come in, decisions go out, which keeps it testable.
  */
 class LiveTracker(
@@ -49,48 +50,51 @@ class LiveTracker(
         val quad: Quad?,
         /** 0..1: how close the page is to being taken. */
         val progress: Float,
-        /** Fingerprint of the page at this moment (set when [state] is CAPTURE). */
-        val signature: FloatArray? = null,
     )
 
     private var smooth: Quad? = null
     private var lastRaw: Quad? = null
+    /** Where the page was when holding still began: slow drift away from it also counts as moving. */
+    private var anchor: Quad? = null
     private var steadySince = -1L
     private var bestSharp = 0.0
     private var lastSeen = -1L
     private var prevSmall: Mat? = null
     private var lastFrame = -1L
 
-    /** Fingerprints of pages taken so far in this scan. */
-    private val taken = ArrayList<FloatArray>()
-    /** Fingerprint of the page just taken: nothing is taken until the view changes from it. */
-    private var waitingOn: FloatArray? = null
+    /** Pages taken so far in this scan. */
+    private val taken = ArrayList<PageMatch.Features>()
+    /** The page just taken: nothing is taken until the view has clearly moved on from it. */
+    private var waitingOn: PageMatch.Features? = null
     private var waitingSince = 0L
+    /** Frames in a row that clearly show a different page than [waitingOn]. */
+    private var movedOnFrames = 0
 
     var autoCapture = true
 
-    /** How much the page in view looks like the closest page already taken (for diagnostics). */
-    var lastDuplicateScore = 0.0
+    /** How much the page in view matches the closest page already taken, 0..100 (for diagnostics). */
+    var lastDuplicateScore = 0
         private set
 
     fun reset() {
-        taken.clear(); waitingOn = null; smooth = null; lastRaw = null; steadySince = -1; bestSharp = 0.0
+        taken.forEach { it.release() }; taken.clear(); waitingOn = null; smooth = null; lastRaw = null; steadySince = -1; bestSharp = 0.0; anchor = null
         prevSmall?.release(); prevSmall = null
     }
 
     /** The caller took a page by hand (shutter button): treat it like an automatic capture. */
-    fun markTaken(sig: FloatArray?, now: Long) {
-        if (sig != null) { taken += sig; waitingOn = sig; waitingSince = now }
+    fun markTaken(page: PageMatch.Features?, now: Long) {
+        if (page != null) { taken += page; waitingOn = page; waitingSince = now; movedOnFrames = 0 }
         steadySince = -1; bestSharp = 0.0
     }
 
     /** Forget the last page taken (its capture failed), so it can be taken again. */
     fun undoLast() {
-        if (taken.isNotEmpty()) taken.removeAt(taken.lastIndex)
+        if (taken.isNotEmpty()) taken.removeAt(taken.lastIndex).release()
         waitingOn = null
     }
 
-    fun onFrame(gray: Mat, now: Long): Update {
+    /** [gray]: the frame in gray; [rgb]: the same frame in colour, if available (finds pages better). */
+    fun onFrame(gray: Mat, now: Long, rgb: Mat? = null): Update {
         val w = gray.cols().toDouble(); val h = gray.rows().toDouble()
         val diag = hypot(w, h)
         // Movement is measured per 66 ms (one frame at 15 fps), whatever the camera's frame rate.
@@ -99,11 +103,11 @@ class LiveTracker(
         val perStep = 66.0 / dt
         val shake = cameraShake(gray) * perStep
 
-        val found = PageDetector.detect(gray)?.quad?.takeIf { usable(it, w, h) != Usable.NO }
+        val found = find(gray, rgb)?.takeIf { usable(it, w, h) != Usable.NO }
         if (found == null) {
             // A moment without a page (it is being turned) also counts as a change of page.
             if (lastSeen >= 0 && now - lastSeen > 350) { smooth = null; waitingOn = null }
-            lastRaw = null; steadySince = -1; bestSharp = 0.0
+            lastRaw = null; steadySince = -1; bestSharp = 0.0; anchor = null
             return Update(State.SEARCHING, smooth, 0f)
         }
         lastSeen = now
@@ -123,28 +127,36 @@ class LiveTracker(
             return Update(State.FIT_PAGE, shown, 0f)
         }
 
-        // Snap onto the page's real edges: the fingerprint needs the outline to within a pixel or two.
-        val exact = runCatching { PageDetector.refine(gray, found) }.getOrDefault(found)
-        val sig = signature(gray, exact)
+        // Already snapped onto the page's real edges by the finder.
+        val exact = found
+        val page = PageMatch.features(gray, exact)
 
-        // Just took a page: wait until a different one is in view.
+        // Just took a page: wait until the view has clearly moved on to a different one (or the
+        // page left the view, handled above). A blurry moment of the same page doesn't count.
         waitingOn?.let { last ->
-            if (similarity(sig, last) > DUPLICATE || now - waitingSince < 500) {
+            val score = page?.let { PageMatch.score(last, it) } ?: 100
+            movedOnFrames = if (score < PageMatch.DIFFERENT && now - waitingSince > 500) movedOnFrames + 1 else 0
+            if (movedOnFrames < 3) {
+                page?.release()
                 steadySince = -1; bestSharp = 0.0
                 return Update(State.NEXT_PAGE, shown, 1f)
             }
             waitingOn = null
         }
         // A page taken earlier in this scan (flipped back to it).
-        lastDuplicateScore = taken.maxOfOrNull { similarity(sig, it) } ?: 0.0
-        if (lastDuplicateScore > DUPLICATE) {
+        lastDuplicateScore = page?.let { p -> taken.maxOfOrNull { PageMatch.score(it, p) } } ?: 0
+        if (lastDuplicateScore >= PageMatch.SAME) {
+            page?.release()
             steadySince = -1; bestSharp = 0.0
             return Update(State.ALREADY_SCANNED, shown, 0f)
         }
 
-        val still = moved < 0.005 && shake < 4.0
-        if (!still) { steadySince = -1; bestSharp = 0.0; return Update(State.HOLD_STEADY, shown, 0f) }
-        if (steadySince < 0) steadySince = now
+        // Steady enough for a sharp picture: a hand never holds perfectly still, so allow a little
+        // tremble, but not a sweep across the page (measured against where holding still began).
+        val drift = anchor?.let { found.moveFrom(it, diag) } ?: 0.0
+        val still = moved < 0.010 && drift < 0.025 && shake < 10.0
+        if (!still) { page?.release(); steadySince = -1; bestSharp = 0.0; anchor = null; return Update(State.HOLD_STEADY, shown, 0f) }
+        if (steadySince < 0) { steadySince = now; anchor = found }
         val held = now - steadySince
         val sharp = sharpness(gray, exact)
         val wasBest = bestSharp
@@ -154,18 +166,30 @@ class LiveTracker(
         // Best frame: once steady, take it when this frame is about as sharp as any seen while
         // holding still (not on a dip caused by a small wobble), or once patience runs out.
         val atPeak = held >= steadyMs && sharp >= 0.92 * wasBest
+        // A page with no detail (blank) can't be told apart from others: take it anyway.
         if (autoCapture && (atPeak || held >= patienceMs)) {
-            taken += sig; waitingOn = sig; waitingSince = now
-            steadySince = -1; bestSharp = 0.0
-            return Update(State.CAPTURE, shown, 1f, sig)
+            if (page != null) { taken += page; waitingOn = page; movedOnFrames = 0 }
+            waitingSince = now
+            steadySince = -1; bestSharp = 0.0; anchor = null
+            return Update(State.CAPTURE, shown, 1f)
         }
+        page?.release()
         return Update(State.HOLD_STEADY, shown, if (autoCapture) progress else 0f)
     }
 
-    /** Fingerprint of the page currently in view, for a capture made by hand. */
-    fun signatureNow(gray: Mat): FloatArray? {
-        val q = PageDetector.detect(gray)?.quad ?: return null
-        return signature(gray, runCatching { PageDetector.refine(gray, q) }.getOrDefault(q))
+    /** The page currently in view, for a capture made by hand. */
+    fun pageNow(gray: Mat, rgb: Mat? = null): PageMatch.Features? {
+        val q = find(gray, rgb) ?: return null
+        return PageMatch.features(gray, q)
+    }
+
+    private fun find(gray: Mat, rgb: Mat?): Quad? {
+        val colour = rgb ?: Mat().also { Imgproc.cvtColor(gray, it, Imgproc.COLOR_GRAY2RGB) }
+        try {
+            return PageFinder.find(colour, gray)?.quad
+        } finally {
+            if (rgb == null) colour.release()
+        }
     }
 
     // ---------------------------------------------------------------- measures
@@ -174,8 +198,10 @@ class LiveTracker(
 
     private fun usable(q: Quad, w: Double, h: Double): Usable {
         val frac = q.area() / (w * h)
-        if (frac < 0.06) return Usable.NO
-        if (frac < 0.18) return Usable.SMALL
+        if (frac < 0.04) return Usable.NO
+        // Receipts are narrow: judge size by the page's longer side too, not only its area.
+        val long = max(Quad.dist(q.pts[0], q.pts[3]), Quad.dist(q.pts[0], q.pts[1])) / max(w, h)
+        if (frac < 0.12 && long < 0.6) return Usable.SMALL
         return Usable.OK
     }
 

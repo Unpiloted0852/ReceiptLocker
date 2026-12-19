@@ -1,0 +1,3 @@
+docquadnet256.onnx: DocQuadNet-256 document corner detection model from MakeACopy
+(https://github.com/egdels/makeacopy), licensed under the Apache License 2.0.
+Converted from the project's NCNN export to ONNX; the weights are unchanged.

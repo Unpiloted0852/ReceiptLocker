@@ -50,11 +50,15 @@ data class Quad(val pts: List<Point>) {
         fun full(w: Double, h: Double) = Quad(listOf(Point(0.0, 0.0), Point(w, 0.0), Point(w, h), Point(0.0, h)))
         fun fromFloats(f: FloatArray) = Quad((0 until 4).map { Point(f[it * 2].toDouble(), f[it * 2 + 1].toDouble()) })
 
-        /** Orders any four points TL, TR, BR, BL. */
+        /**
+         * Orders any four points clockwise starting top-left (TL, TR, BR, BL). Going round the
+         * centre works at any tilt, including pages turned about 45°.
+         */
         fun ordered(p: List<Point>): Quad {
-            val tl = p.minBy { it.x + it.y }; val br = p.maxBy { it.x + it.y }
-            val tr = p.minBy { it.y - it.x }; val bl = p.maxBy { it.y - it.x }
-            return Quad(listOf(tl, tr, br, bl))
+            val cx = p.sumOf { it.x } / p.size; val cy = p.sumOf { it.y } / p.size
+            val round = p.sortedBy { kotlin.math.atan2(it.y - cy, it.x - cx) } // clockwise on screen (y down)
+            val start = round.indices.minBy { round[it].x + round[it].y }
+            return Quad(List(4) { round[(start + it) % 4] })
         }
     }
 }
@@ -162,7 +166,7 @@ object PageDetector {
      * stray ones: a thumb, a bit of text) and the corners are where the lines meet. Sides that
      * can't be found confidently stay where they were.
      */
-    fun refine(gray: Mat, q: Quad): Quad {
+    fun refine(gray: Mat, q: Quad, reachFrac: Double = 0.015, minStep: Int = 70): Quad {
         val w = gray.cols(); val h = gray.rows()
         val blur = Mat(); Imgproc.GaussianBlur(gray, blur, Size(5.0, 5.0), 0.0)
         val gx = Mat(); val gy = Mat()
@@ -171,7 +175,7 @@ object PageDetector {
         val ax = ShortArray(w * h); gx.get(0, 0, ax); gx.release()
         val ay = ShortArray(w * h); gy.get(0, 0, ay); gy.release()
 
-        val reach = hypot(w.toDouble(), h.toDouble()) * 0.015
+        val reach = hypot(w.toDouble(), h.toDouble()) * reachFrac
         val cx = q.pts.sumOf { it.x } / 4; val cy = q.pts.sumOf { it.y } / 4
         // Each side as a line: point + unit direction.
         val lines = (0 until 4).map { i ->
@@ -198,7 +202,7 @@ object PageDetector {
                     }
                     s += 1.0
                 }
-                if (bestG > 70) hits += Point(px + nx * bestS, py + ny * bestS)
+                if (bestG > minStep) hits += Point(px + nx * bestS, py + ny * bestS)
             }
             if (hits.size < samples / 3) return@map Pair(a, Point(dx, dy))
             val mat = MatOfPoint2f(*hits.toTypedArray())

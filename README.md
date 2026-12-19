@@ -7,12 +7,12 @@ Scan receipts and documents into searchable PDFs, kept only on your phone.
 - **No usage statistics.** The scanner library's statistics uploader is removed from the app, and text recognition (Tesseract) runs inside the app.
 - **Not included in Android's cloud backup.** Use *Back up library* to save a single backup file wherever you choose, and *Restore from backup* to bring it back.
 
-The document scanner (page outline, auto-capture, cropping) is provided by Google Play services on your phone and runs on the device. If a phone doesn't have it, the app uses its own camera instead.
+Scanning happens entirely inside the app: a small page-finding model runs on the phone, so the camera picture is never sent anywhere. The system document scanner from Google Play services, which also runs on the device, is available in the menu as an alternative (turn off *Live scanner*).
 
 ## Features
 
-- **Scan** receipts or long documents: the scanner outlines the page, captures it automatically, and crops and straightens it.
-- **Review** pages before saving: reorder, rotate, re-crop, delete, or pick a look (Clean, Color, Gray, B&W, Original).
+- **Live scanner** for receipts and long documents: it outlines the page as you aim, takes it automatically at its sharpest once the phone is steady, skips pages you have already scanned, and crops and straightens each one. Switch to *Manual* to take pages with the shutter.
+- **Review** pages before saving: reorder, rotate, delete, pick a look (Clean, Color, Gray, B&W, Original), or adjust the crop by dragging corners with a magnifier.
 - **Searchable PDFs.** Text is recognised on the device (English and German) and stored invisibly in the PDF, so you can search your whole library and copy text from it.
 - **Receipt details filled in for you**: store, date and total are read from the receipt, and you can edit them.
 - **Library** grouped by month, with filters for receipts, documents and categories.
@@ -36,5 +36,6 @@ If the app is useful to you, you can [buy me a coffee on Ko-fi](https://ko-fi.co
 ## Licenses of included software
 
 - [OpenCV](https://opencv.org/) — Apache License 2.0
+- Page-finding model DocQuadNet-256 from [MakeACopy](https://github.com/egdels/makeacopy) (converted to ONNX, weights unchanged) — Apache License 2.0
 - [Tesseract](https://github.com/tesseract-ocr/tesseract) and its [language data](https://github.com/tesseract-ocr/tessdata_fast), via [Tesseract4Android](https://github.com/adaptech-cz/Tesseract4Android) — Apache License 2.0
 - AndroidX and Jetpack Compose — Apache License 2.0

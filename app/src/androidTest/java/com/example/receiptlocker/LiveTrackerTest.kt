@@ -32,7 +32,10 @@ import kotlin.random.Random
 @RunWith(AndroidJUnit4::class)
 class LiveTrackerTest {
     companion object {
-        @BeforeClass @JvmStatic fun init() { OpenCVLoader.initLocal() }
+        @BeforeClass @JvmStatic fun init() {
+            OpenCVLoader.initLocal()
+            com.example.receiptlocker.scan.PageFinder.setup(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext)
+        }
         const val W = 360; const val H = 480; const val FRAME_MS = 66L // ≈15 analysed frames a second
     }
 
@@ -177,5 +180,25 @@ class LiveTrackerTest {
         assertTrue("different pages look the same: ${sims.max()}", sims.max() < LiveTracker.DUPLICATE)
         assertTrue("same page not recognised: ${same.min()}", same.min() > LiveTracker.DUPLICATE)
         assertEquals(0, t0)
+    }
+
+    @Test
+    fun repeatsAreRecognisedFromAnotherDistanceAndBlur() {
+        val PM = com.example.receiptlocker.scan.PageMatch
+        fun feats(f: Mat) = PM.features(f, com.example.receiptlocker.scan.PageDetector.detect(f)!!.quad)!!
+        val diff = ArrayList<Int>()
+        for (a in 0 until 6) for (b in a + 1 until 6) {
+            val fa = frame(page(300 + a), 0.0, 0.0); val fb = frame(page(300 + b), 6.0, -4.0, scale = 0.9)
+            diff += PM.score(feats(fa), feats(fb)); fa.release(); fb.release()
+        }
+        val same = ArrayList<Int>()
+        for (a in 0 until 6) {
+            val p = page(300 + a)
+            val fa = frame(p, 0.0, 0.0); val fb = frame(p, 14.0, 10.0, scale = 0.8, blur = 1)
+            same += PM.score(feats(fa), feats(fb)); fa.release(); fb.release()
+        }
+        Log.i("LiveTrackerTest", "page match: different pages $diff, same page $same")
+        assertTrue("different pages of one form match: ${diff.max()}", diff.max() < PM.SAME)
+        assertTrue("same page not recognised: ${same.min()}", same.min() >= PM.SAME)
     }
 }

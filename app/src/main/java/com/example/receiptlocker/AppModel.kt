@@ -35,6 +35,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     init {
         if (!OpenCVLoader.initLocal()) Log.e("AppModel", "OpenCV failed to load")
         Ocr.setup(app)
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { com.example.receiptlocker.scan.PageFinder.setup(app) }
     }
 
     val library = Library(app)

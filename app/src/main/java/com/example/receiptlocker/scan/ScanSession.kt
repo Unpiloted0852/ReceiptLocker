@@ -201,18 +201,23 @@ class ScanSession(private val context: Context, private val library: Library) {
     }
 
     private fun writePreview(p: ScanPage) {
+        // Clean up at full resolution, exactly like the saved PDF, then shrink once with area
+        // averaging: filtering a shrunken page makes small text look jagged and blotchy.
         val page = PageImage.readJpeg(p.page)
-        val small = PageImage.resizeMaxLong(page, 900); page.release()
-        val f = PageImage.applyFilter(small, p.filter); small.release()
-        val r = PageImage.rotate(f, p.rotation); f.release()
-        PageImage.writeJpeg(r, p.preview, 85); r.release()
+        val f = PageImage.applyFilter(page, p.filter); page.release()
+        val small = PageImage.resizeMaxLong(f, PREVIEW_MAX); f.release()
+        val r = PageImage.rotate(small, p.rotation); small.release()
+        PageImage.writeJpeg(r, p.preview, 90); r.release()
     }
 
     private fun detectQuad(rgba: Mat, hint: FloatArray? = null): Quad? {
         val s = 480.0 / maxOf(rgba.cols(), rgba.rows())
         val small = Mat(); Imgproc.resize(rgba, small, Size(), s, s, Imgproc.INTER_AREA)
         val gray = Mat(); Imgproc.cvtColor(small, gray, Imgproc.COLOR_RGBA2GRAY); small.release()
-        val r = PageDetector.detect(gray)
+        val rgb = Mat(); Imgproc.resize(rgba, rgb, Size(gray.cols().toDouble(), gray.rows().toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+        Imgproc.cvtColor(rgb, rgb, Imgproc.COLOR_RGBA2RGB)
+        val r = PageFinder.find(rgb, gray, tryRotations = true)
+        rgb.release()
         val hinted = hint?.let { h -> Quad.fromFloats(FloatArray(8) { i -> h[i] * if (i % 2 == 0) gray.cols() else gray.rows() }) }
         val diag = kotlin.math.hypot(gray.cols().toDouble(), gray.rows().toDouble())
         gray.release()
@@ -278,6 +283,8 @@ class ScanSession(private val context: Context, private val library: Library) {
         private const val TAG = "ScanSession"
         const val FRAME_MAX = 2400
         const val PAGE_MAX = 2400.0
+        /** Long side of the on-screen preview of a page. */
+        const val PREVIEW_MAX = 1600
 
         /** A starting point for the details form from what OCR found. */
         fun suggestDoc(info: ReceiptInfo?): Doc {

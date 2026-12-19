@@ -197,7 +197,7 @@ private fun PageTile(index: Int, p: ScanPage, modifier: Modifier) {
                 p.preview,
                 Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(12.dp))
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)),
-                maxLong = 500, version = p.version, contentScale = ContentScale.Fit, alignment = Alignment.Center,
+                maxLong = 800, version = p.version, contentScale = ContentScale.Fit, alignment = Alignment.Center,
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -219,7 +219,7 @@ private fun PageSheet(
             FileImage(
                 page.preview,
                 Modifier.fillMaxWidth().heightIn(max = 380.dp).aspectRatio(0.8f).clip(RoundedCornerShape(12.dp)),
-                maxLong = 1200, version = page.version, contentScale = ContentScale.Fit, alignment = Alignment.Center,
+                maxLong = 1600, version = page.version, contentScale = ContentScale.Fit, alignment = Alignment.Center,
             )
             Spacer(Modifier.height(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

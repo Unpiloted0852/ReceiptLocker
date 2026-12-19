@@ -17,13 +17,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 
-private val cache = object : LruCache<String, Bitmap>(48 * 1024 * 1024) {
+private val cache = object : LruCache<String, Bitmap>(64 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
 }
 
@@ -37,8 +39,27 @@ suspend fun loadBitmap(file: File, maxLong: Int, key: String = ""): Bitmap? {
         var s = 1
         while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= maxLong) s *= 2
         BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = s })
+            ?.let { shrinkSmoothly(it, maxLong) }
             ?.also { cache.put(k, it) }
     }
+}
+
+/**
+ * Shrinks to [maxLong] in steps of at most half, each smoothed, so small text stays clean
+ * instead of turning into jagged pixels (one big step skips most of the picture's pixels).
+ */
+private fun shrinkSmoothly(src: Bitmap, maxLong: Int): Bitmap {
+    var b = src
+    while (maxOf(b.width, b.height) > maxLong) {
+        val long = maxOf(b.width, b.height)
+        val k = maxOf(maxLong.toFloat() / long, 0.5f)
+        val next = Bitmap.createScaledBitmap(b, maxOf(1, (b.width * k).roundToInt()), maxOf(1, (b.height * k).roundToInt()), true)
+        if (b !== src) b.recycle()
+        if (next === b) break
+        b = next
+    }
+    if (b !== src) src.recycle()
+    return b
 }
 
 /** An image file shown once it has loaded in the background. */
@@ -55,7 +76,7 @@ fun FileImage(
     LaunchedEffect(file, version) { bmp = loadBitmap(file, maxLong, version?.toString() ?: "") }
     Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
         Crossfade(bmp, label = "img") { b ->
-            if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), alignment = alignment, contentScale = contentScale)
+            if (b != null) Image(b.asImageBitmap(), null, Modifier.fillMaxSize(), alignment = alignment, contentScale = contentScale, filterQuality = FilterQuality.High)
         }
     }
 }
